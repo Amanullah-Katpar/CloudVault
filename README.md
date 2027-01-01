@@ -1,56 +1,34 @@
 # CloudVault
 
+Cloud file storage and sharing on AWS.
+
 ## Architecture
     Browser (React) --HTTPS--> CloudFront --> S3 (frontend)
        |  sign in ----------> Cognito
-       |  API + JWT --------> Express on EC2 --> DynamoDB
+       |  API + JWT --------> API Gateway --> Lambda (Express) --> DynamoDB
        |  presigned URLs ---> S3 (private files)
-    S3 upload event --> Lambda --> DynamoDB
-    Public share link --> API Gateway --> Lambda --> presigned URL
-    Logs and alarms --> CloudWatch
+    Public share link --> API Gateway --> share Lambda
+    S3 upload --> upload-event Lambda    Hourly schedule --> cleanup Lambda
 
-## Folders
-    backend/src/   API (built: auth, upload, list, download, rename, delete, quota)
-    infra/         CloudFormation (built: S3, DynamoDB, Cognito, IAM policy)
-    scripts/       PowerShell end-to-end test
-    lambdas/       planned: share links, upload events, cleanup
-    frontend/src/  planned: api/ context/ components/ pages/
+## Deploy (PowerShell, AWS CLI configured)
+    .\scripts\deploy.ps1
 
-## Data model (one table)
-| PK | SK | Item |
-|---|---|---|
-| USER#sub | USAGE | bytes used |
-| USER#sub | FILE#id | file metadata |
-| USER#sub | FOLDER#id | folder (planned) |
-| USER#sub | SHARE#id | share sent (planned, plus an index for received) |
-
-## API (Bearer access token)
-POST /api/files, POST /api/files/:id/complete, GET /api/files?cursor=,
-GET /api/files/:id/download, PATCH /api/files/:id, DELETE /api/files/:id
-
-## Setup (PowerShell, AWS CLI configured)
-    aws cloudformation deploy --template-file infra/template.yaml --stack-name cloudvault --capabilities CAPABILITY_IAM --region ap-south-1
-    aws cloudformation describe-stacks --stack-name cloudvault --query "Stacks[0].Outputs" --region ap-south-1
+## Run locally (after deploying)
     cd backend
-    Copy-Item .env.example .env   # paste the outputs in
+    Copy-Item .env.example .env   # fill in from the stack outputs
     npm install
     npm start
 
-Create a test user (second PowerShell window):
-
-    $env:AWS_REGION = "ap-south-1"
-    aws cognito-idp sign-up --client-id <ID> --username you@example.com --password "<password>"
-    aws cognito-idp confirm-sign-up --client-id <ID> --username you@example.com --confirmation-code <code>
-    .\scripts\test-api.ps1 -ClientId <ID> -Email you@example.com -Password "<password>"
-
-## Known gaps
-- Abandoned uploads keep their reserved quota until deleted (needs the cleanup Lambda).
-- File type is the browser's claim; no content check or malware scan yet.
-- No multipart upload yet (100 MB limit).
-- Not yet run against a real AWS account.
-
-## Frontend (second PowerShell window)
-    cd frontend
-    Copy-Item .env.example .env   # paste USERPOOLID and CLIENTID
+    cd frontend                   # second window
+    Copy-Item .env.example .env   # only if .env does not exist
     npm install
     npm run dev                   # http://localhost:5173
+
+## Test (uses a fake AWS)
+    cd backend
+    node --test tests/api.test.js
+
+## Not built yet
+Dashboard, landing and profile pages, previews, sort and category filters,
+sharing with specific users, multipart upload, admin quotas, CloudWatch alarms,
+content checks.

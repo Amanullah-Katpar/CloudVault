@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import { files } from './files.js';
 import { folders } from './folders.js';
+import { share } from './share.js';
 
 const verifier = CognitoJwtVerifier.create({
   userPoolId: process.env.USER_POOL_ID,
@@ -39,6 +40,7 @@ app.use(cors({
 app.use(rateLimit({ windowMs: 60_000, limit: 120 }));
 app.use(express.json({ limit: '10kb' }));
 app.get('/health', (req, res) => res.json({ ok: true }));
+app.use('/share', share);
 app.use('/api/files', auth, files);
 app.use('/api/folders', auth, folders);
 

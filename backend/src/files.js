@@ -91,19 +91,24 @@ files.post('/:id/complete', async (req, res) => {
 files.get('/', async (req, res) => {
   const cursor = z.string().uuid().optional().parse(req.query.cursor);
   const folderId = folderIdSchema.optional().parse(req.query.folderId);
-  const out = await db.send(new QueryCommand({
-    TableName: TABLE_NAME, Limit: 50,
-    KeyConditionExpression: 'PK = :p AND begins_with(SK, :f)',
-    ExpressionAttributeValues: { ':p': userKey(req), ':f': 'FILE#' },
-    ExclusiveStartKey: cursor && { PK: userKey(req), SK: `FILE#${cursor}` },
-  }));
-  const ready = out.Items.filter((f) => f.status === 'ready');
-  const filtered = folderId ? ready.filter((f) => (f.folderId || 'root') === folderId) : ready;
+  // A DynamoDB page mixes all folders, so read pages until 50 matches or the end.
+  const filtered = [];
+  let lastKey = cursor && { PK: userKey(req), SK: `FILE#${cursor}` };
+  do {
+    const out = await db.send(new QueryCommand({
+      TableName: TABLE_NAME, Limit: 100,
+      KeyConditionExpression: 'PK = :p AND begins_with(SK, :f)',
+      ExpressionAttributeValues: { ':p': userKey(req), ':f': 'FILE#' },
+      ExclusiveStartKey: lastKey,
+    }));
+    filtered.push(...out.Items.filter((f) => f.status === 'ready' && (!folderId || (f.folderId || 'root') === folderId)));
+    lastKey = out.LastEvaluatedKey;
+  } while (lastKey && filtered.length < 50);
   res.json({
     files: filtered.map(({ id, name, size, type, folderId: fid, createdAt }) => ({
       id, name, size, type, folderId: fid || 'root', createdAt,
     })),
-    cursor: out.LastEvaluatedKey?.SK.slice(5) ?? null,
+    cursor: lastKey?.SK.slice(5) ?? null,
   });
 });
 
